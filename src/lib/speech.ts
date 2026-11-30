@@ -28,6 +28,9 @@ interface SpeechRecognitionLike {
   interimResults: boolean
   continuous: boolean
   maxAlternatives: number
+  onstart: (() => void) | null
+  onspeechstart: (() => void) | null
+  onspeechend: (() => void) | null
   onresult: ((event: SpeechRecognitionEvent) => void) | null
   onerror: ((event: SpeechRecognitionErrorEvent) => void) | null
   onend: (() => void) | null
@@ -79,7 +82,7 @@ export interface ListenOptions {
   language: Language
   /** Stop recording after this many ms of silence (default 2000). */
   silenceMs?: number
-  onInterim?: (text: string) => void
+  signal?: AbortSignal
 }
 
 export interface ListenResult {
@@ -94,7 +97,7 @@ export interface ListenResult {
  * recognition session. Never throws a raw browser error to the UI.
  */
 export function listenOnce(options: ListenOptions): Promise<ListenResult> {
-  const { language, silenceMs = 2000, onInterim } = options
+  const { language, silenceMs = 2000, signal } = options
   return new Promise((resolve, reject) => {
     const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!Ctor) {
@@ -104,12 +107,12 @@ export function listenOnce(options: ListenOptions): Promise<ListenResult> {
     const recognition: SpeechRecognitionLike = new Ctor()
     recognition.lang = SPEECH_LANG[language]
     recognition.interimResults = true
-    recognition.continuous = false
+    recognition.continuous = true
     recognition.maxAlternatives = 1
 
-    let finalTranscript = ''
-    let finalConfidence = 0
+    const finalResults: SpeechRecognitionResultItem[] = []
     let settled = false
+    let speaking = false
     let silenceTimer: ReturnType<typeof setTimeout> | null = null
 
     const clearSilenceTimer = () => {
@@ -119,12 +122,13 @@ export function listenOnce(options: ListenOptions): Promise<ListenResult> {
       }
     }
     const armSilenceTimer = () => {
+      if (settled) return
       clearSilenceTimer()
       silenceTimer = setTimeout(() => {
         try {
           recognition.stop()
         } catch {
-          // Already stopped; onend will settle the promise.
+          settle(() => reject('unknown' as VoiceErrorKind))
         }
       }, silenceMs)
     }
@@ -132,27 +136,41 @@ export function listenOnce(options: ListenOptions): Promise<ListenResult> {
       if (settled) return
       settled = true
       clearSilenceTimer()
+      signal?.removeEventListener('abort', cancel)
       fn()
     }
 
+    const cancel = () => {
+      settle(() => reject('unknown' as VoiceErrorKind))
+      try {
+        recognition.abort()
+      } catch {
+        // The browser has already stopped.
+      }
+    }
+    if (signal?.aborted) {
+      cancel()
+      return
+    }
+    signal?.addEventListener('abort', cancel, { once: true })
+
+    recognition.onstart = armSilenceTimer
+    recognition.onspeechstart = () => {
+      speaking = true
+      clearSilenceTimer()
+    }
+    recognition.onspeechend = () => {
+      speaking = false
+      armSilenceTimer()
+    }
+
     recognition.onresult = (event: SpeechRecognitionEvent) => {
-      let interim = ''
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
         const result = event.results[i]
         const item = result[0]
-        if (!item) continue
-        if (result.isFinal) {
-          finalTranscript += item.transcript
-          finalConfidence = item.confidence || 0.8
-        } else {
-          interim += item.transcript
-        }
+        if (item && result.isFinal) finalResults[i] = item
       }
-      const live = (finalTranscript + interim).trim()
-      if (live) {
-        armSilenceTimer()
-        if (onInterim) onInterim(live)
-      }
+      if (!speaking) armSilenceTimer()
     }
 
     recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
@@ -163,9 +181,10 @@ export function listenOnce(options: ListenOptions): Promise<ListenResult> {
 
     recognition.onend = () => {
       settle(() => {
-        const text = finalTranscript.trim()
+        const text = finalResults.map((item) => item.transcript.trim()).join(' ').trim()
         if (text) {
-          resolve({ transcript: text, confidence: finalConfidence })
+          const confidence = finalResults.reduce((lowest, item) => Math.min(lowest, item.confidence), 1)
+          resolve({ transcript: text, confidence })
         } else {
           reject('no-speech' as VoiceErrorKind)
         }
@@ -174,7 +193,6 @@ export function listenOnce(options: ListenOptions): Promise<ListenResult> {
 
     try {
       recognition.start()
-      armSilenceTimer()
     } catch {
       settle(() => reject('unknown' as VoiceErrorKind))
     }
@@ -193,36 +211,38 @@ function pickVoice(langTag: string): SpeechSynthesisVoice | null {
   if (!isTtsSupported()) return null
   const voices = window.speechSynthesis.getVoices()
   if (voices.length === 0) return null
-  const exact = voices.find((v) => v.lang === langTag)
-  if (exact) return exact
   const prefix = langTag.slice(0, 2)
-  const sameFamily = voices.find((v) => v.lang.startsWith(prefix))
-  if (sameFamily) return sameFamily
-  // Fall back to the browser default voice rather than staying silent.
-  return voices.find((v) => v.default) || voices[0] || null
+  return voices.find((voice) => voice.lang === langTag && voice.localService)
+    ?? voices.find((voice) => voice.lang === langTag)
+    ?? voices.find((voice) => voice.lang.startsWith(prefix) && voice.localService)
+    ?? voices.find((voice) => voice.lang.startsWith(prefix))
+    ?? null
 }
 
 /**
  * Speak text aloud in the user's language. Returns false when TTS is not
  * available (the app still shows the written answer). Gujarati voices are
  * not installed on every device — that is a browser limitation, not a bug:
- * the text answer is always shown, and English/Hindi voices are the fallback.
+ * the written answer is available on every device.
  */
 export function speak(text: string, options: SpeakOptions): boolean {
   if (!isTtsSupported() || !text.trim()) return false
   try {
     window.speechSynthesis.cancel()
-    const utterance = new SpeechSynthesisUtterance(text)
-    utterance.lang = SPEECH_LANG[options.language]
-    utterance.rate = options.slow ? 0.7 : 0.9
-    utterance.pitch = 1
-    const voice = pickVoice(SPEECH_LANG[options.language])
-    if (voice) utterance.voice = voice
-    if (options.onEnd) utterance.onend = options.onEnd
-    utterance.onerror = () => {
-      if (options.onEnd) options.onEnd()
-    }
-    window.speechSynthesis.speak(utterance)
+    const lang = SPEECH_LANG[options.language]
+    const voice = pickVoice(lang)
+    const parts = text.split('\n').filter((part) => part.trim())
+    parts.forEach((part, index) => {
+      const utterance = new SpeechSynthesisUtterance(part)
+      utterance.lang = lang
+      utterance.rate = options.slow ? 0.7 : 0.9
+      if (voice) utterance.voice = voice
+      if (index === parts.length - 1 && options.onEnd) {
+        utterance.onend = options.onEnd
+        utterance.onerror = options.onEnd
+      }
+      window.speechSynthesis.speak(utterance)
+    })
     return true
   } catch {
     return false

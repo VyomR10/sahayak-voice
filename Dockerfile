@@ -12,7 +12,7 @@ FROM node:20-alpine AS run
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package*.json ./
-RUN npm ci --omit=dev
+RUN npm ci --include=dev
 COPY --from=build /app/dist ./dist
 COPY vite.config.ts ./
 EXPOSE 3000

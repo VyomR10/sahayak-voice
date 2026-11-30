@@ -4,7 +4,7 @@ Theme 1: Public infrastructure and civic services. Mobile-first React + Vite + T
 
 ## Hard rules (judges will test these)
 1. App MUST start with NO API keys and show its main screen. Default voice = browser Web Speech API (SpeechRecognition hi-IN / gu-IN / en-IN + speechSynthesis). Local matcher over src/data/schemes.json (5 verified Gujarat schemes only — DO NOT invent schemes, fees or eligibility).
-2. If VITE_OPENAI_API_KEY is set, optionally enhance wording. If not, show "AI key not set — running in offline demo mode" and keep working fully.
+2. The local demo shows "AI key not set — running in offline demo mode" and works without credentials.
 3. Docker: Dockerfile node:20-alpine, npm ci, npm run build, preview on port 3000 host 0.0.0.0. docker-compose.yml ports "3000:3000". .env.example with empty placeholders. Must start without a .env file.
 4. Write >300 lines of your own code. Do not ship a starter template with only small changes.
 5. Never collect/store Aadhaar, bank details, OTP or password. Session-only audio/transcripts.

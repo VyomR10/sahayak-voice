@@ -25,12 +25,12 @@ with low literacy, a printed form or an app is unusable. Speaking a question is 
 
 ## No keys needed — important for judges
 This app starts and shows its main screen with NO secret keys.
-Voice uses the browser Web Speech API (SpeechRecognition + SpeechSynthesis),
-which is free and built into Chrome. Scheme answers come from a local matcher
-over `src/data/schemes.json` — 5 verified Gujarat schemes only.
-If `VITE_OPENAI_API_KEY` is set, it may optionally polish wording. If not,
-the app shows “AI key not set — running in offline demo mode” and keeps working fully.
-It never collects Aadhaar, bank details, OTP or passwords. Audio/transcripts are session-only.
+The demo shows “AI key not set — running in offline demo mode.” Typed questions
+and scheme answers work locally using `src/data/schemes.json`. Voice input and
+read-aloud use the browser’s Web Speech API. Speech recognition may need an
+internet connection, and read-aloud voices depend on the device.
+The app never asks for Aadhaar numbers, bank details, OTPs, or passwords.
+The browser handles audio, and Sahayak Voice keeps the chat in memory for this session.
 
 ## Run it
 ```bash

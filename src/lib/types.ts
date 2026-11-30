@@ -32,6 +32,9 @@ export interface Scheme {
   source_link: string
   confidence: number
   verification_note?: string
+  translations?: Partial<Record<Language, { name: string } & Pick<Scheme,
+    'answer' | 'benefit' | 'scheme_eligibility' | 'application_steps' | 'documents' | 'where_to_apply'
+  >>>
 }
 
 export interface SchemeData {
@@ -44,8 +47,11 @@ export interface SchemeData {
 export interface AssistantResponse {
   intent: string
   answer: string
-  missing_fields: string[]
+  summary: string
+  missing_fields: FollowUpField[]
   scheme_name: string | null
+  display_name: string | null
+  benefit: string | null
   scheme_eligibility: string | null
   application_steps: string | null
   documents: string[] | null
@@ -63,6 +69,7 @@ export interface UserProfile {
   age: number | null
   yearlyIncome: number | null
   isBpl: boolean | null
+  area: 'rural' | 'urban' | null
   isWidow: boolean
   hasDisability: boolean
   breadwinnerDied: boolean
@@ -73,6 +80,7 @@ export function emptyProfile(): UserProfile {
     age: null,
     yearlyIncome: null,
     isBpl: null,
+    area: null,
     isWidow: false,
     hasDisability: false,
     breadwinnerDied: false,
@@ -85,6 +93,8 @@ export interface ChatTurn {
   text: string
   schemeName?: string | null
 }
+
+export type FollowUpField = 'age' | 'yearly_income_or_bpl' | 'yearly_income' | 'area'
 
 export const LANGUAGE_NAMES: Record<Language, string> = {
   hi: 'हिन्दी',

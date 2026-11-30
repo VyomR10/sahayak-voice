@@ -1,6 +1,8 @@
-import type { ChatTurn } from '../lib/types'
+import type { ChatTurn, Language } from '../lib/types'
+import { uiText } from '../lib/uiText'
 
 interface Props {
+  language: Language
   turns: ChatTurn[]
 }
 
@@ -9,16 +11,17 @@ interface Props {
  * assistant turns on the left, in large text so an elderly user can read
  * back what was said without scrolling through small print.
  */
-export default function ConversationHistory({ turns }: Props) {
+export default function ConversationHistory({ language, turns }: Props) {
+  const copy = uiText[language]
   if (turns.length === 0) {
     return (
       <p className="text-xl text-slate-500 text-center py-4">
-        Your conversation will appear here.
+        {copy.emptyHistory}
       </p>
     )
   }
   return (
-    <ol className="flex flex-col gap-3" aria-label="Conversation history">
+    <ol className="flex flex-col gap-3" aria-label={copy.history} aria-live="polite" aria-relevant="additions">
       {turns.map((turn) => (
         <li
           key={turn.id}
@@ -29,12 +32,12 @@ export default function ConversationHistory({ turns }: Props) {
           }
         >
           <p className="text-base font-bold text-slate-500 mb-1">
-            {turn.role === 'user' ? 'You said' : 'Sahayak Voice'}
+            {turn.role === 'user' ? copy.you : 'Sahayak Voice'}
           </p>
-          <p className="text-xl leading-relaxed text-slate-900">{turn.text}</p>
+          <p className="text-xl leading-relaxed text-slate-900 whitespace-pre-line break-words">{turn.text}</p>
           {turn.schemeName && (
             <p className="text-lg font-semibold text-green-800 mt-2">
-              Scheme: {turn.schemeName}
+              {turn.schemeName}
             </p>
           )}
         </li>

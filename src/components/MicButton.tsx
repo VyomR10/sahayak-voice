@@ -1,18 +1,14 @@
-import type { VoiceStage } from '../lib/types'
+import type { Language, VoiceStage } from '../lib/types'
+import { uiText } from '../lib/uiText'
 
 interface Props {
+  language: Language
   stage: VoiceStage
   onPress: () => void
 }
 
-const LABELS: Record<VoiceStage, string> = {
-  idle: 'Tap to speak',
-  listening: 'Listening… speak now',
-  processing: 'Processing… please wait',
-  error: 'Tap to try again',
-}
-
-export default function MicButton({ stage, onPress }: Props) {
+export default function MicButton({ language, stage, onPress }: Props) {
+  const copy = uiText[language]
   const listening = stage === 'listening'
   const busy = stage === 'processing'
   return (
@@ -20,9 +16,8 @@ export default function MicButton({ stage, onPress }: Props) {
       <button
         type="button"
         onClick={onPress}
-        disabled={busy}
-        aria-label={LABELS[stage]}
-        aria-live="polite"
+        disabled={busy || listening}
+        aria-label={copy[stage]}
         className={[
           'w-40 h-40 rounded-full text-white shadow-xl',
           'flex flex-col items-center justify-center',
@@ -33,22 +28,22 @@ export default function MicButton({ stage, onPress }: Props) {
             : stage === 'error'
               ? 'bg-amber-600 hover:bg-amber-700'
               : 'bg-orange-600 hover:bg-orange-700',
-          busy ? 'opacity-70 cursor-wait' : 'cursor-pointer',
+          busy || listening ? 'cursor-wait' : 'cursor-pointer',
         ].join(' ')}
       >
         <span className="text-6xl leading-none" aria-hidden="true">
           🎤
         </span>
         <span className="text-lg font-bold mt-2 px-2 text-center leading-tight">
-          {listening ? 'Listening…' : 'Mic'}
+          {copy.mic}
         </span>
       </button>
-      <p className="text-xl font-semibold text-slate-800 text-center min-h-[2rem]">
-        {LABELS[stage]}
+      <p role="status" className="text-xl font-semibold text-slate-800 text-center min-h-[2rem]">
+        {copy[stage]}
       </p>
       {listening && (
         <p className="text-lg text-slate-600 text-center">
-          Speak now. I will stop after 2 seconds of silence.
+          {copy.silence}
         </p>
       )}
     </div>

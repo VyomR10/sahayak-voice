@@ -1,6 +1,9 @@
-import type { AssistantResponse } from '../lib/types'
+import { schemeLabels } from '../lib/schemeMatcher'
+import type { AssistantResponse, Language } from '../lib/types'
+import { uiText } from '../lib/uiText'
 
 interface Props {
+  language: Language
   response: AssistantResponse
 }
 
@@ -9,31 +12,34 @@ interface Props {
  * carried in `response` — this component invents nothing. A benefit that
  * could not be verified is shown as exactly "Not confirmed".
  */
-export default function SchemeCard({ response }: Props) {
+export default function SchemeCard({ language, response }: Props) {
   if (!response.scheme_name) return null
+  const copy = uiText[language]
+  const labels = schemeLabels(language)
   return (
     <section
       className="w-full rounded-2xl border-2 border-green-600 bg-white shadow-md p-5"
-      aria-label="Scheme details"
+      aria-label={response.display_name ?? response.scheme_name}
     >
       <h2 className="text-2xl font-bold text-green-900 leading-snug">
-        {response.scheme_name}
+        {response.display_name ?? response.scheme_name}
       </h2>
+      <p className="mt-3 text-xl text-slate-800">{response.summary}</p>
 
       <dl className="mt-4 flex flex-col gap-4 text-xl leading-relaxed">
         <div>
-          <dt className="font-bold text-slate-900">Benefit</dt>
-          <dd className="text-slate-800">{benefitFromAnswer(response.answer)}</dd>
+          <dt className="font-bold text-slate-900">{labels.benefit}</dt>
+          <dd className="text-slate-800">{response.benefit ?? 'Not confirmed'}</dd>
         </div>
         {response.scheme_eligibility && (
           <div>
-            <dt className="font-bold text-slate-900">Who can apply</dt>
+            <dt className="font-bold text-slate-900">{labels.eligibility}</dt>
             <dd className="text-slate-800">{response.scheme_eligibility}</dd>
           </div>
         )}
         {response.documents && response.documents.length > 0 && (
           <div>
-            <dt className="font-bold text-slate-900">Documents needed</dt>
+            <dt className="font-bold text-slate-900">{labels.documents}</dt>
             <dd>
               <ul className="list-disc pl-6 text-slate-800">
                 {response.documents.map((doc) => (
@@ -45,25 +51,25 @@ export default function SchemeCard({ response }: Props) {
         )}
         {response.application_steps && (
           <div>
-            <dt className="font-bold text-slate-900">How to apply</dt>
+            <dt className="font-bold text-slate-900">{copy.howToApply}</dt>
             <dd className="text-slate-800">{response.application_steps}</dd>
           </div>
         )}
         {response.where_to_apply && (
           <div>
-            <dt className="font-bold text-slate-900">Where to apply</dt>
+            <dt className="font-bold text-slate-900">{labels.applyAt}</dt>
             <dd className="text-slate-800">{response.where_to_apply}</dd>
           </div>
         )}
         <div>
-          <dt className="font-bold text-slate-900">Fee</dt>
+          <dt className="font-bold text-slate-900">{copy.fee}</dt>
           <dd className="text-slate-800">{response.fee ?? 'Not confirmed'}</dd>
         </div>
       </dl>
 
       {response.source && (
         <p className="text-lg text-slate-600 mt-4">
-          Source: {response.source}
+          <span lang="en">{response.source}</span>
           {response.source_link && (
             <>
               {' — '}
@@ -73,34 +79,12 @@ export default function SchemeCard({ response }: Props) {
                 target="_blank"
                 rel="noreferrer"
               >
-                Official page
+                {copy.source}
               </a>
             </>
           )}
         </p>
       )}
-      {response.confidence < 0.6 && (
-        <p className="text-xl font-bold text-amber-700 mt-4">
-          I am not fully sure about this. Please confirm at the CSC or
-          Mamlatdar office before you apply.
-        </p>
-      )}
     </section>
   )
-}
-
-// The matcher writes "Benefit: <value>." into the spoken answer. Read that
-// value back out; a value starting with "Not confirmed" stays exactly that.
-function benefitFromAnswer(answer: string): string {
-  const marker = 'Benefit: '
-  const start = answer.indexOf(marker)
-  if (start === -1) return 'Not confirmed'
-  const rest = answer.slice(start + marker.length)
-  const end = rest.indexOf('.')
-  const benefit = (end === -1 ? rest : rest.slice(0, end)).trim()
-  if (!benefit) return 'Not confirmed'
-  if (benefit.toLowerCase().startsWith('not confirmed')) {
-    return 'Not confirmed'
-  }
-  return benefit
 }

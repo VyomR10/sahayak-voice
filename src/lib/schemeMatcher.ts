@@ -8,6 +8,7 @@ import schemesData from '../data/schemes.json'
 import {
   emptyProfile,
   type AssistantResponse,
+  type FollowUpField,
   type Language,
   type Scheme,
   type SchemeData,
@@ -30,22 +31,29 @@ const DEVANAGARI_DIGITS: Record<string, string> = {
   '५': '5', '६': '6', '७': '7', '८': '8', '९': '9',
 }
 
-export function normalize(text: string): string {
+export function normalizeDigits(text: string): string {
   let out = ''
   for (const ch of text) {
     out += GUJARATI_DIGITS[ch] ?? DEVANAGARI_DIGITS[ch] ?? ch
   }
   return out
+}
+
+export function normalize(text: string): string {
+  return normalizeDigits(text)
     .toLowerCase()
-    .replace(/[?.,!।]/g, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}-]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
 }
 
 const NUMBER_WORDS: Record<string, number> = {
-  sixty: 60, seventy: 70, eighty: 80, ninety: 90,
-  'sixty-eight': 68, 'sixty eight': 68, 'sixty-eight years': 68,
-  sixtyfive: 65, 'sixty-five': 65, seventyfive: 75, 'seventy-five': 75,
+  'અડસઠ': 68, 'अड़सठ': 68,
+  'સાઠ': 60, 'સિત્તેર': 70, 'એંસી': 80, 'साठ': 60, 'सत्तर': 70, 'अस्सी': 80,
+}
+
+function containsPhrase(text: string, phrase: string): boolean {
+  return (' ' + text + ' ').includes(' ' + phrase + ' ')
 }
 
 // ---------------------------------------------------------------------------
@@ -56,11 +64,12 @@ const OUT_OF_SCOPE: string[] = [
   'flight', 'air ticket', 'hotel', 'movie ticket', 'recharge',
   'food order', 'pizza', 'cricket score', 'weather', 'news',
   'train', 'ticket', 'bus ticket', 'taxi', 'cab book',
+  'ટ્રેનની ટિકિટ', 'ટ્રેન ટિકિટ', 'ट्रेन टिकट', 'रेल टिकट',
 ]
 
 export function isOutOfScope(text: string): boolean {
   const t = normalize(text)
-  return OUT_OF_SCOPE.some((phrase) => t.includes(phrase))
+  return OUT_OF_SCOPE.some((phrase) => containsPhrase(t, phrase))
 }
 
 // ---------------------------------------------------------------------------
@@ -77,9 +86,9 @@ const KEYWORDS: SchemeKeywords[] = [
     name: 'Niradhar Vruddh Pension Yojana (Gujarat state old-age pension)',
     keywords: [
       'pension', 'old age', 'old-age', 'elderly', 'senior citizen', 'senior',
-      'vruddh', 'vriddh', 'niradhar', 'budhapa', 'budhape', 'vay vandana',
-      'retirement', '60', '68', '70', '80', 'aged', 'old person',
-      'પેન્શન', 'વૃદ્ધ', 'નિરાધાર', 'વય વંદના',
+      'vruddh', 'vriddh', 'niradhar', 'budhapa', 'budhape',
+      'retirement', 'aged', 'old person',
+      'પેન્શન', 'પેંશન', 'વૃદ્ધ', 'વૃદ્ધાવસ્થા', 'નિરાધાર',
       'पेंशन', 'वृद्ध', 'निराधार',
     ],
   },
@@ -87,7 +96,7 @@ const KEYWORDS: SchemeKeywords[] = [
     name: 'Indira Gandhi National Old Age Pension Scheme (IGNOAPS / Vay Vandana)',
     keywords: [
       'ignoaps', 'vay vandana', 'national old age', 'bpl pension',
-      'old age pension', 'pension', 'elderly', '60', '70',
+      'old age pension', 'pension', 'elderly',
       'પેન્શન', 'વય વંદના', 'पेंशन',
     ],
   },
@@ -104,8 +113,9 @@ const KEYWORDS: SchemeKeywords[] = [
     keywords: [
       'disability', 'disabled', 'divyang', 'viklang', 'vikalaang',
       'handicap', 'ig ndps', 'igndps', 'disability pension',
-      'disability certificate', 'certificate',
-      'દિવ્યાંગ', 'વિકલાંગ', 'दिव्यांग', 'विकलांग',
+      'disability certificate', 'disability benefits',
+      'દિવ્યાંગ', 'વિકલાંગ', 'દિવ્યાંગતા', 'દિવ્યાંગતાનું', 'દિવ્યાંગનું',
+      'દિવ્યાંગતાનો દાખલો', 'दिव्यांग', 'विकलांग', 'दिव्यांगता', 'विकलांगता',
     ],
   },
   {
@@ -114,7 +124,7 @@ const KEYWORDS: SchemeKeywords[] = [
       'family benefit', 'sankat mochan', 'sankatmochan', 'nfbs',
       'breadwinner', 'bread winner', 'main earning member died',
       'earning member died', 'death benefit', 'family help after death',
-      'સંકટ મોચન', 'કુટુંબ', 'संकट मोचन',
+      'સંકટ મોચન', 'કમાઉ સભ્યનું અવસાન', 'संकट मोचन', 'कमाने वाले की मृत्यु',
     ],
   },
 ]
@@ -124,8 +134,9 @@ function scoreScheme(text: string, schemeName: string, profile: UserProfile): nu
   if (!entry) return 0
   let score = 0
   for (const kw of entry.keywords) {
-    if (text.includes(kw)) score += kw.length > 6 ? 2 : 1
+    if (containsPhrase(text, kw)) score += kw.includes(' ') ? 3 : 2
   }
+  if (score === 0) return 0
   // Profile bonuses — only from what the user actually told us.
   if (schemeName.includes('Vruddh') || schemeName.includes('IGNOAPS')) {
     if (profile.age !== null && profile.age >= 60) score += 3
@@ -155,7 +166,7 @@ export function displayBenefit(scheme: Scheme): string {
   if (scheme.benefit.trim().toLowerCase().startsWith('not confirmed')) {
     return 'Not confirmed'
   }
-  return scheme.benefit
+  return scheme.benefit.replace(/ \(amount raised from .*$/, '')
 }
 
 export function displayDocuments(scheme: Scheme): string[] {
@@ -172,48 +183,65 @@ export function displayDocuments(scheme: Scheme): string[] {
 // Extracting facts from what the user said (age, income, BPL, life events).
 // ---------------------------------------------------------------------------
 export function extractAge(text: string): number | null {
-  const t = normalize(text)
-  const match = t.match(/\b(\d{1,3})\b/)
-  if (match) {
-    const n = Number(match[1])
-    if (n >= 1 && n <= 120) return n
-  }
+  const t = normalize(text).replace(/-/g, ' ')
+  const number = t.match(/^(\d{1,3})$/)
+    ?? t.match(/(?:^| )(\d{1,3}) (?:years?|saal|varas|varsh|વર્ષની|વર્ષનો|વર્ષ|વરસ|साल|वर्ष)(?: |$)/)
+    ?? t.match(/(?:^| )(?:age|aged|i am|i m|umar|ઉંમર|ઉમર|उम्र|उमर) (?:is |છે |है )?(\d{1,3})(?: |$)/)
+  if (number && Number(number[1]) >= 1 && Number(number[1]) <= 120) return Number(number[1])
+
+  const tens: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 }
+  const units = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
+  const words = t.match(/(?:^| )(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?: (one|two|three|four|five|six|seven|eight|nine))?(?= years?(?: |$)|$)/)
+  if (words) return tens[words[1]] + units.indexOf(words[2] ?? '')
+
   for (const [word, value] of Object.entries(NUMBER_WORDS)) {
-    if (t.includes(word)) return value
+    if (containsPhrase(t, word)) return value
   }
   return null
 }
 
 export function extractIncome(text: string): number | null {
-  const t = normalize(text)
-  const lakh = t.match(/(\d+(?:\.\d+)?)\s*(lakh|lac)/)
+  const t = normalizeDigits(text).toLowerCase().replace(/,/g, '')
+  const lakh = t.match(/(\d+(?:\.\d+)?)\s*(?:lakh|lac|લાખ|लाख)/)
   if (lakh) return Math.round(Number(lakh[1]) * 100000)
-  const thousand = t.match(/(\d+(?:\.\d+)?)\s*(thousand|hazaa?r)/)
+  const thousand = t.match(/(\d+(?:\.\d+)?)\s*(?:thousand|hazaa?r|હજાર|हज़ार|हजार)/)
   if (thousand) return Math.round(Number(thousand[1]) * 1000)
-  const plain = t.match(/(\d{4,7})/)
+  const plain = t.match(/(?:^|\D)(\d{4,7})(?!\d)/)
   if (plain) return Number(plain[1])
+  if (t.trim() === '0') return 0
   return null
 }
 
-export function extractBpl(text: string): boolean | null {
+export function extractBpl(text: string, isFollowUp = false): boolean | null {
   const t = normalize(text)
-  if (t.includes('bpl')) return true
-  if (/\b(yes|ha|haan|yes,|bpl list)\b/.test(t) && t.includes('bpl')) return true
+  const hasBpl = ['bpl', 'બીપીએલ', 'બી પી એલ', 'बीपीएल', 'बी पी एल'].some((word) => containsPhrase(t, word))
+  if (!hasBpl && !isFollowUp) return null
+  if (!isFollowUp && !/(?:^| )(?:i am|i m|have|my name|we are|હું|મારું|મારી|मैं|मेरा|मेरे)(?: |$)/.test(t)) return null
+  if (['no', 'not', 'naa', 'nahi', 'nathi', 'ના', 'નથી', 'नहीं', 'नही', 'ना'].some((word) => containsPhrase(t, word))) return false
+  if (isFollowUp && ['na', 'nope'].includes(t)) return false
+  if (hasBpl || ['yes', 'ha', 'haa', 'haan', 'હા', 'हाँ', 'हां', 'हा', 'जी हाँ'].includes(t)) return true
   return null
 }
 
-/** Update a profile from one spoken answer, without overwriting known facts. */
+/** Read only the details the current question calls for. */
 export function updateProfileFromText(
   profile: UserProfile,
   text: string,
+  field?: FollowUpField,
 ): UserProfile {
   const next: UserProfile = { ...profile }
   const t = normalize(text)
-  const age = extractAge(text)
+  const age = !field || field === 'age' ? extractAge(text) : null
   if (age !== null) next.age = age
-  const income = extractIncome(text)
+  const mentionsIncome = /(?:^| )(?:income|earn|salary|aavak|avak|aay|આવક|આમદની|आय|आमदनी|कमाई)(?: |$)/.test(t)
+  const income = (!field && mentionsIncome) || field === 'yearly_income_or_bpl' || field === 'yearly_income'
+    ? extractIncome(text)
+    : null
   if (income !== null) next.yearlyIncome = income
-  if (t.includes('bpl')) next.isBpl = true
+  const bpl = extractBpl(text, field === 'yearly_income_or_bpl')
+  if (bpl !== null) next.isBpl = bpl
+  if (['rural', 'village', 'gaam', 'gaon', 'ગ્રામ્ય', 'ગામ', 'गाँव', 'गांव', 'ग्रामीण'].some((word) => containsPhrase(t, word))) next.area = 'rural'
+  if (['urban', 'city', 'sheher', 'shahar', 'શહેર', 'શહેરી', 'शहर', 'शहरी'].some((word) => containsPhrase(t, word))) next.area = 'urban'
   if (t.includes('widow') || t.includes('vidhwa') || t.includes('વિધવા') || t.includes('विधवा')) {
     next.isWidow = true
   }
@@ -240,58 +268,117 @@ export function updateProfileFromText(
 const TEXTS: Record<
   Language,
   {
-    askAge: string
-    askIncome: string
+    followUps: Record<FollowUpField, string>
     outOfScope: string
     notSure: string
     noMatch: string
     confirm: string
     intro: (name: string) => string
+    benefit: string
+    eligibility: string
+    documents: string
+    applyAt: string
+    unconfirmed: string
   }
 > = {
   en: {
-    askAge: 'May I ask your age? Please say your age.',
-    askIncome:
-      'Are you on the BPL list? Please say yes or no. And what is your yearly income?',
+    followUps: {
+      age: 'How old are you?',
+      yearly_income_or_bpl: 'Are you on the BPL list? Say yes or no, or tell me your yearly income.',
+      yearly_income: 'What is your yearly income?',
+      area: 'Do you live in a village or a city in Gujarat?',
+    },
     outOfScope:
       'Sorry, that is outside my work. I only help with government schemes. Please ask at your nearest CSC or call the government helpline, and a person will help you.',
     notSure:
       'I am not sure about this. I do not want to give you wrong information. Please ask at your nearest CSC or Mamlatdar office, and a person will help you.',
     noMatch:
-      'I could not find a scheme for this in my list. Please ask at your nearest CSC or Mamlatdar office, and a person will help you.',
+      'Not confirmed. I could not find a scheme for this in my list. Please ask at your nearest CSC or Mamlatdar office, and a person will help you.',
     confirm: 'Is this correct? Please say Yes or No.',
-    intro: (name) => `You may be eligible for ${name}. Here is the simple information.`,
+    intro: (name) => 'Here are the rules for ' + name + '.',
+    benefit: 'Benefit',
+    eligibility: 'Who can apply',
+    documents: 'Documents needed',
+    applyAt: 'Where to apply',
+    unconfirmed: 'Not confirmed',
   },
   hi: {
-    askAge: 'Kya main aapki umar pooch sakta hoon? Apni umar bataiye.',
-    askIncome:
-      'Kya aap BPL list mein hain? Haan ya naa boliye. Aur aapki saalana aay kitni hai?',
+    followUps: {
+      age: 'आपकी उम्र कितनी है?',
+      yearly_income_or_bpl: 'क्या आपका नाम बीपीएल सूची में है? हाँ या नहीं कहें, या अपनी सालाना आमदनी बताएं।',
+      yearly_income: 'आपकी सालाना आमदनी कितनी है?',
+      area: 'आप गुजरात में गाँव में रहते हैं या शहर में?',
+    },
     outOfScope:
-      'Maaf kijiye, yeh mere kaam se bahar hai. Main sirf sarkari yojanaon mein madad karta hoon. Apne nazdeeki CSC par poochiye, wahan ek vyakti aapki madad karega.',
+      'मैं सिर्फ सरकारी योजनाओं में मदद करता हूँ। अपने नज़दीकी सीएससी केंद्र में किसी कर्मचारी से पूछें।',
     notSure:
-      'Mujhe is baare mein pakka nahi pata. Main galat jaankari nahi dena chahta. Apne nazdeeki CSC ya Mamlatdar karyalaya mein poochiye.',
+      'मुझे इस बारे में पक्की जानकारी नहीं है। अपने नज़दीकी सीएससी केंद्र या मामलतदार कार्यालय में पूछें।',
     noMatch:
-      'Meri list mein iske liye koi yojana nahi mili. Apne nazdeeki CSC ya Mamlatdar karyalaya mein poochiye.',
-    confirm: 'Kya yeh sahi hai? Haan ya Naa boliye.',
-    intro: (name) => `Aap ${name} ke liye yogya ho sakte hain. Yeh saral jaankari hai.`,
+      'इस बारे में पक्की जानकारी नहीं है। अपने नज़दीकी सीएससी केंद्र या मामलतदार कार्यालय में पूछें।',
+    confirm: 'क्या यह सही है? हाँ या नहीं कहें।',
+    intro: (name) => name + ' की जानकारी सुनिए।',
+    benefit: 'लाभ',
+    eligibility: 'कौन आवेदन कर सकता है',
+    documents: 'ज़रूरी दस्तावेज़',
+    applyAt: 'कहाँ आवेदन करें',
+    unconfirmed: 'पुष्टि नहीं हुई है',
   },
   gu: {
-    askAge: 'Shu hu tamari umar puchi shaku? Tamari umar kaho.',
-    askIncome:
-      'Shu tame BPL list ma chho? Haan ke naa kaho. Ane tamari varshik aavak ketli chhe?',
+    followUps: {
+      age: 'તમારી ઉંમર કેટલી છે?',
+      yearly_income_or_bpl: 'શું તમારું નામ બીપીએલ યાદીમાં છે? હા કે ના કહો, અથવા તમારી વાર્ષિક આવક જણાવો.',
+      yearly_income: 'તમારી વાર્ષિક આવક કેટલી છે?',
+      area: 'તમે ગુજરાતમાં ગામમાં રહો છો કે શહેરમાં?',
+    },
     outOfScope:
-      'Maaf karsho, aa mara kaam ni bahar chhe. Hu fakt sarkari yojnao ma madad karu chhu. Tamara najik na CSC par puchho, tya ek vyakti tamne madad karse.',
+      'હું ફક્ત સરકારી યોજનાઓમાં મદદ કરું છું. નજીકના સીએસસી કેન્દ્રમાં કોઈ કર્મચારીને પૂછો.',
     notSure:
-      'Mane aa vishe chokkas khabar nathi. Hu khoti mahiti aapva mangto nathi. Tamara najik na CSC ke Mamlatdar kacheri e puchho.',
+      'મને આ વિશે ચોક્કસ ખબર નથી. નજીકના સીએસસી કેન્દ્ર કે મામલતદાર કચેરીમાં પૂછો.',
     noMatch:
-      'Mari list ma aa mate koi yojna nathi. Tamara najik na CSC ke Mamlatdar kacheri e puchho.',
-    confirm: 'Shu aa sachu chhe? Haan ke Naa kaho.',
-    intro: (name) => `Tame ${name} mate yogya thai shako chho. Aa saral mahiti chhe.`,
+      'આ વિશે ચોક્કસ માહિતી નથી. નજીકના સીએસસી કેન્દ્ર કે મામલતદાર કચેરીમાં પૂછો.',
+    confirm: 'શું આ સાચું છે? હા કે ના કહો.',
+    intro: (name) => name + ' વિશે માહિતી સાંભળો.',
+    benefit: 'લાભ',
+    eligibility: 'કોણ અરજી કરી શકે',
+    documents: 'જરૂરી દસ્તાવેજો',
+    applyAt: 'ક્યાં અરજી કરવી',
+    unconfirmed: 'ખાતરી થઈ નથી',
   },
 }
 
 export function confirmationQuestion(lang: Language): string {
   return TEXTS[lang].confirm
+}
+
+export function uncertainAnswer(lang: Language): string {
+  return TEXTS[lang].notSure
+}
+
+export function schemeLabels(lang: Language) {
+  const { benefit, eligibility, documents, applyAt } = TEXTS[lang]
+  return { benefit, eligibility, documents, applyAt }
+}
+
+function emptyResponse(answer: string): AssistantResponse {
+  return {
+    intent: 'scheme_enquiry',
+    answer,
+    summary: answer,
+    missing_fields: [],
+    scheme_name: null,
+    display_name: null,
+    benefit: null,
+    scheme_eligibility: null,
+    application_steps: null,
+    documents: null,
+    where_to_apply: null,
+    fee: null,
+    source: null,
+    source_link: null,
+    confidence: 0.4,
+    is_generic_or_out_of_scope: false,
+    needs_human_help: true,
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -306,40 +393,15 @@ export function buildResponse(
   const text = normalize(rawText)
 
   if (!text) {
-    return {
-      intent: 'empty',
-      answer: texts.notSure,
-      missing_fields: [],
-      scheme_name: null,
-      scheme_eligibility: null,
-      application_steps: null,
-      documents: null,
-      where_to_apply: null,
-      fee: null,
-      source: null,
-      source_link: null,
-      confidence: 0.4,
-      is_generic_or_out_of_scope: false,
-      needs_human_help: true,
-    }
+    return { ...emptyResponse(texts.notSure), intent: 'empty' }
   }
 
   if (isOutOfScope(text)) {
     return {
+      ...emptyResponse(texts.outOfScope),
       intent: 'out_of_scope',
-      answer: texts.outOfScope,
-      missing_fields: [],
-      scheme_name: null,
-      scheme_eligibility: null,
-      application_steps: null,
-      documents: null,
-      where_to_apply: null,
-      fee: null,
-      source: null,
-      source_link: null,
       confidence: 0.9,
       is_generic_or_out_of_scope: true,
-      needs_human_help: true,
     }
   }
 
@@ -347,101 +409,84 @@ export function buildResponse(
   const best = ranked[0]
 
   if (!best || best.score < 2) {
-    return {
-      intent: 'scheme_enquiry',
-      answer: texts.noMatch,
-      missing_fields: [],
-      scheme_name: null,
-      scheme_eligibility: null,
-      application_steps: null,
-      documents: null,
-      where_to_apply: null,
-      fee: null,
-      source: null,
-      source_link: null,
-      confidence: 0.4,
-      is_generic_or_out_of_scope: false,
-      needs_human_help: true,
-    }
+    return emptyResponse(texts.noMatch)
   }
 
   const scheme = best.scheme
   const isPension =
     scheme.scheme_name.includes('Vruddh') ||
     scheme.scheme_name.includes('IGNOAPS')
-  const needsIncome =
-    isPension || scheme.scheme_name.includes('Disability')
-
-  // Follow-up 1: we cannot judge a pension without an age.
+  const usesIncome = scheme.scheme_name.includes('Vruddh')
+  const needsIncome = isPension || (scheme.scheme_name.includes('Disability') && profile.age !== null)
+  let followUp: FollowUpField | null = null
   if (isPension && profile.age === null) {
-    return {
-      intent: 'scheme_enquiry',
-      answer: texts.askAge,
-      missing_fields: ['age'],
-      scheme_name: scheme.scheme_name,
-      scheme_eligibility: null,
-      application_steps: null,
-      documents: null,
-      where_to_apply: null,
-      fee: null,
-      source: scheme.source,
-      source_link: scheme.source_link,
-      confidence: 0.75,
-      is_generic_or_out_of_scope: false,
-      needs_human_help: false,
-    }
+    followUp = 'age'
+  } else if (needsIncome && profile.yearlyIncome === null && profile.isBpl === null) {
+    followUp = 'yearly_income_or_bpl'
+  } else if (usesIncome && profile.isBpl === false && profile.yearlyIncome === null) {
+    followUp = 'yearly_income'
+  } else if (usesIncome && profile.isBpl !== true && profile.yearlyIncome !== null && profile.area === null) {
+    followUp = 'area'
   }
 
-  // Follow-up 2: income / BPL decides which pension fits.
-  if (needsIncome && profile.age !== null && profile.yearlyIncome === null && profile.isBpl === null) {
+  const localized = scheme.translations?.[lang]
+  const details = { ...scheme, ...localized }
+  const displayName = localized?.name ?? scheme.scheme_name
+  if (followUp) {
     return {
-      intent: 'scheme_enquiry',
-      answer: texts.askIncome,
-      missing_fields: ['yearly_income_or_bpl'],
+      ...emptyResponse(texts.followUps[followUp]),
+      missing_fields: [followUp],
       scheme_name: scheme.scheme_name,
-      scheme_eligibility: null,
-      application_steps: null,
-      documents: null,
-      where_to_apply: null,
-      fee: null,
+      display_name: displayName,
       source: scheme.source,
       source_link: scheme.source_link,
       confidence: 0.75,
-      is_generic_or_out_of_scope: false,
       needs_human_help: false,
     }
   }
 
   // Full answer — only from the verified scheme record, nothing invented.
-  const benefit = displayBenefit(scheme)
+  const benefit = displayBenefit(scheme) === 'Not confirmed' ? 'Not confirmed' : displayBenefit(details)
+  const documents = displayDocuments(scheme)
+  const documentsConfirmed = !documents[0]?.startsWith('Not confirmed')
+  const localizedDocuments = localized?.documents ?? documents
+  const eligibility = details.scheme_eligibility.replace(
+    'Verify income / destitute conditions',
+    'Income and destitute conditions are Not confirmed. Verify them',
+  )
   const confidence = Math.min(
     Math.max(0.35 + best.score * 0.08, 0.6),
     scheme.confidence,
   )
+  if (confidence < 0.6) return emptyResponse(texts.notSure)
+
   const answerParts = [
-    texts.intro(scheme.scheme_name),
-    scheme.answer,
-    `Benefit: ${benefit}.`,
-    `Who can apply: ${scheme.scheme_eligibility}`,
-    `Where to apply: ${scheme.where_to_apply}.`,
-    texts.confirm,
+    texts.intro(displayName),
+    details.answer,
+    texts.benefit + '. ' + (benefit === 'Not confirmed' ? texts.unconfirmed : benefit.replace(/[.।]$/, '')) + '.',
+    texts.eligibility + '. ' + eligibility,
+    texts.documents + '. ' + (documentsConfirmed ? localizedDocuments.join(', ') : texts.unconfirmed) + '.',
+    texts.applyAt + '. ' + details.where_to_apply + '.',
   ]
 
   return {
     intent: 'scheme_enquiry',
-    answer: answerParts.join(' '),
+    answer: answerParts.join('\n'),
+    summary: details.answer,
     missing_fields: [],
     scheme_name: scheme.scheme_name,
-    scheme_eligibility: scheme.scheme_eligibility,
-    application_steps: scheme.application_steps,
-    documents: displayDocuments(scheme),
-    where_to_apply: scheme.where_to_apply,
+    display_name: displayName,
+    benefit,
+    scheme_eligibility: eligibility,
+    application_steps: details.application_steps,
+    documents: localizedDocuments,
+    where_to_apply: details.where_to_apply,
     fee: scheme.fee.startsWith('Not confirmed') ? 'Not confirmed' : scheme.fee,
     source: scheme.source,
     source_link: scheme.source_link,
     confidence,
     is_generic_or_out_of_scope: false,
-    needs_human_help: confidence < 0.6,
+    needs_human_help: false,
   }
 }
 
@@ -451,6 +496,7 @@ export function answerQuestion(
   lang: Language,
   profile: UserProfile = emptyProfile(),
 ): { response: AssistantResponse; profile: UserProfile } {
+  if (isOutOfScope(rawText)) return { response: buildResponse(rawText, lang, profile), profile }
   const nextProfile = updateProfileFromText(profile, rawText)
   const response = buildResponse(rawText, lang, nextProfile)
   return { response, profile: nextProfile }
